@@ -48,7 +48,7 @@ rex.bind("ctrl+b>shift+'", "pane.split", { direction = "down" })
 rex.bind("ctrl+b>shift+5", "pane.split", { direction = "right" })
 rex.bind("ctrl+b>ctrl+b", "pane.send_key", { key = "ctrl+b" })
 
--- xterm cursor keys use modifier 4 for Shift+Alt (Option on macOS).
+-- Kitty keyboard protocol: 1 + Super (8) + Alt (2) for Command+Option.
 local arrow_final = { up = "A", down = "B", right = "C", left = "D" }
 local terminal = "com.superlogical.terminal"
 
@@ -87,7 +87,7 @@ rex.action {
                 and window.focused_block_id == ctx.block_id
             then
                 if running_neovim(process) then
-                    source.data = "\27[1;4" .. final
+                    source.data = "\27[1;11" .. final
                     return rex.block.call(terminal, "write", source)
                 end
                 return rex.session.focus_direction {
@@ -102,7 +102,7 @@ rex.action {
 
 for direction in pairs(arrow_final) do
     rex.bind(
-        "shift+alt+" .. direction,
+        "alt+cmd+" .. direction,
         "navigate_split",
         { direction = direction }
     )

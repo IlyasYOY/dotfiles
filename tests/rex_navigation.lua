@@ -49,7 +49,7 @@ assert(
     )
 )()
 for direction, final in pairs { left = "D", right = "C", down = "B", up = "A" } do
-    local binding = assert(bindings["shift+alt+" .. direction])
+    local binding = assert(bindings["alt+cmd+" .. direction])
     local function press()
         write, focus = nil, nil
         actions[binding.action](source, binding.args)
@@ -60,7 +60,7 @@ for direction, final in pairs { left = "D", right = "C", down = "B", up = "A" } 
     } do
         process = snapshot
         press()
-        assert(write == "\27[1;4" .. final and focus == nil)
+        assert(write == "\27[1;11" .. final and focus == nil)
     end
     process = { foreground = { name = "zsh" } }
     press()
@@ -69,7 +69,7 @@ for direction, final in pairs { left = "D", right = "C", down = "B", up = "A" } 
     press()
     assert(focus == nil and write == nil)
     focused = source.block_id
-    assert(bindings["alt+cmd+" .. direction] == nil)
+    assert(bindings["shift+alt+" .. direction] == nil)
 end
 for _, key in ipairs { "h", "j", "k", "l" } do
     assert(bindings["ctrl+" .. key] == nil)
