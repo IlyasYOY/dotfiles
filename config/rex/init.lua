@@ -47,3 +47,63 @@ rex.bind("ctrl+[KeyW]", "pane.send_key", { key = "ctrl+w" })
 rex.bind("ctrl+b>shift+'", "pane.split", { direction = "down" })
 rex.bind("ctrl+b>shift+5", "pane.split", { direction = "right" })
 rex.bind("ctrl+b>ctrl+b", "pane.send_key", { key = "ctrl+b" })
+
+-- xterm cursor keys use modifier 4 for Shift+Alt (Option on macOS).
+local arrow_final = { up = "A", down = "B", right = "C", left = "D" }
+local terminal = "com.superlogical.terminal"
+
+local function running_neovim(process)
+    if not process then
+        return false
+    end
+    if process.foreground and process.foreground.name == "nvim" then
+        return true
+    end
+    for _, ancestor in ipairs(process.ancestors or {}) do
+        if ancestor.name == "nvim" then
+            return true
+        end
+    end
+    return false
+end
+
+rex.action {
+    name = "navigate_split",
+    title = "Navigate Neovim or Rex Split",
+    args = { direction = "string" },
+    repeats = true,
+    run = function(ctx, args)
+        local final = assert(arrow_final[args.direction], "Unknown direction")
+        if not ctx.session_id or not ctx.block_id then
+            return
+        end
+        local source = { session_id = ctx.session_id, block_id = ctx.block_id }
+        local process = rex.block.call(terminal, "process", source)
+        -- Drop a delayed repeat if the key's source already lost focus.
+        local view = assert(rex.session.view { session_id = ctx.session_id })
+        for _, window in ipairs(view.windows) do
+            if
+                window.window_id == view.active_window_id
+                and window.focused_block_id == ctx.block_id
+            then
+                if running_neovim(process) then
+                    source.data = "\27[1;4" .. final
+                    return rex.block.call(terminal, "write", source)
+                end
+                return rex.session.focus_direction {
+                    session_id = ctx.session_id,
+                    direction = args.direction,
+                    wrap = false,
+                }
+            end
+        end
+    end,
+}
+
+for direction in pairs(arrow_final) do
+    rex.bind(
+        "shift+alt+" .. direction,
+        "navigate_split",
+        { direction = direction }
+    )
+end

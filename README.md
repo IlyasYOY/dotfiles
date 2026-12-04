@@ -128,6 +128,14 @@ install Rex and link its Lua configuration. Reload Hammerspoon so ⌥1 opens
 or focuses Rex. In Rex, ⌘⌥A runs `codex resume` in a new tab with the active
 pane's working directory. Ctrl+W uses the physical W key in either layout.
 
+Shift+Option+arrows move through Neovim splits, then across Rex panes when
+the editor reaches an edge. The outermost pane keeps focus. This needs the
+Rex mappings in `nvim-workbench`; start `nvim` directly in a Rex pane.
+Rex for Mac also ships Option+Command+arrows for pane focus. If a shortcut
+skips a split, check **Settings → Shortcuts** for a client override, which
+takes priority over `init.lua`. Run `rex config check` and
+`rex config reload` after changing the file.
+
 `make install` imports any missing `IlyasYOY Monochrome` themes when the local
 Rex app is open and **Settings → General → Remote Control** is enabled. If
 import fails, setup prints the reason and continues. Open Rex and enable
