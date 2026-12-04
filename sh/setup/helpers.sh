@@ -367,20 +367,6 @@ persist_brew_shellenv() {
     add_block "$(shell_rc_file)" "${1:-ilyasyoy homebrew config}" "$config"
 }
 
-setup_tmux_plugins() {
-    local tpm_dir="$HOME/.tmux/plugins/tpm"
-    clone_repo "https://github.com/tmux-plugins/tpm" "$tpm_dir" || return 1
-    if [ ! -x "$tpm_dir/bin/install_plugins" ]; then
-        error "Incomplete TPM installation: $tpm_dir"
-        return 1
-    fi
-    if ! "$tpm_dir/bin/install_plugins"; then
-        error "Failed to install TMUX plugins"
-        return 1
-    fi
-    success "TMUX plugins installed"
-}
-
 clone_repos_parallel() {
     local parallel_jobs log_dir task_count repo dest label
 

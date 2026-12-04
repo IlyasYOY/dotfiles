@@ -36,6 +36,12 @@ setup_mac_using_brew_cask() {
     brew_bundle_install "$DOTFILES_DIR/Brewfile.mac.cask" "Homebrew casks"
 }
 
+setup_rex_config() {
+    local config_dir="${XDG_CONFIG_HOME:-$HOME_DIR/.config}/rex"
+    mkdir -pv "$config_dir"
+    symlink "$DOTFILES_DIR/config/rex/init.lua" "$config_dir/init.lua"
+}
+
 write_mac_default() {
     local domain="$1"
     local key="$2"

@@ -45,17 +45,6 @@ update_repo() {
     fi
 }
 
-update_tmux_plugins() {
-    info "Updating TMUX plugins..."
-    setup_tmux_plugins || return 1
-    if "$HOME_DIR/.tmux/plugins/tpm/bin/update_plugins" all; then
-        success "TMUX plugins updated"
-    else
-        error "Failed to update TMUX plugins"
-        return 1
-    fi
-}
-
 update_go_tools() {
     info "🎯 Updating Go tools..."
 
@@ -100,13 +89,13 @@ main() {
         setup_mac_using_brew_cask
         update_brew_packages
         update_brew_cask_packages
+        setup_rex_config
     fi
 
     setup_gnupg
     setup_worktrunk
     update_local_repos
     "$DOTFILES_DIR/sh/setup/workbenches.sh" update
-    update_tmux_plugins
     update_go_tools
 
 }

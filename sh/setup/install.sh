@@ -29,7 +29,7 @@ setup_links_to_config_files() {
 
     # Main config links
     if is_mac; then
-        symlink "$DOTFILES_DIR/config/wezterm" "$config_dir/wezterm"
+        setup_rex_config
         symlink "$DOTFILES_DIR/config/hammerspoon" "$HOME/.hammerspoon"
     fi
     setup_gnupg || return 1
@@ -39,7 +39,6 @@ setup_links_to_config_files() {
     symlink "$DOTFILES_DIR/config/.gitignore-global" "$config_dir/git/ignore"
 
     # Home directory links
-    symlink "$DOTFILES_DIR/config/.tmux.conf" "$HOME_DIR/.tmux.conf"
     symlink "$DOTFILES_DIR/config/.vimrc" "$HOME_DIR/.vimrc"
     if is_mac; then
         symlink "$DOTFILES_DIR/config/.amethyst.yml" "$HOME_DIR/.amethyst.yml"
@@ -233,7 +232,6 @@ main() {
     setup_my_project
     setup_go_binaries
     setup_node_version_manager
-    setup_tmux_plugins
     setup_pass
 
     "$DOTFILES_DIR/sh/setup/workbenches.sh" install

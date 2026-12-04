@@ -22,8 +22,8 @@ installation instructions are historical and must not be used for this setup.
 
 ## Platform support
 
-- macOS packages come from `Brewfile.mac` and `Brewfile.mac.cask`; desktop
-  configuration includes WezTerm, Hammerspoon, and Amethyst.
+- macOS packages come from `Brewfile.mac` and `Brewfile.mac.cask`. Desktop
+  configuration includes Rex, Hammerspoon, and Amethyst.
 
 `make install` and `make update` support macOS only and exit before making
 changes on other operating systems. Managed shell startup uses Zsh (`~/.zshrc`).
@@ -32,9 +32,8 @@ changes on other operating systems. Managed shell startup uses Zsh (`~/.zshrc`).
 
 - `sh/setup` — install, update, platform bootstrap, and workbench orchestration.
 - `sh/helpers.sh`, `sh/exports.sh`, `sh/aliases.sh` — interactive shell setup.
-- `config/wezterm`, `config/hammerspoon`, `config/gnupg`, `config/worktrunk`,
-  `config/.tmux.conf`, `config/.amethyst.yml`, `config/.vimrc` — workstation
-  configuration.
+- `config/rex`, `config/hammerspoon`, `config/gnupg`, `config/worktrunk`,
+  `config/.amethyst.yml`, `config/.vimrc` — workstation configuration.
 - `Brewfile.*` — platform package manifests.
 - `bin` — small personal executable utilities.
 - `tests` — orchestration contract tests.
@@ -56,7 +55,7 @@ make install
 1. creates the personal and work project directories;
 2. installs platform packages;
 3. links terminal, desktop, Git, GnuPG, and shell configuration;
-4. configures SDKMAN, GVM, fnm, tmux TPM, and password-store;
+4. configures SDKMAN, GVM, fnm, and password-store;
 5. clones other personal tools used by the workstation;
 6. clones and calls `make install` in `nvim-workbench`.
 
@@ -68,8 +67,7 @@ initialization files before installation is considered successful. Incomplete
 existing installations are reported and left intact for manual repair.
 
 Oh My Zsh is installed before managed shell configuration and preserves an
-existing `.zshrc`, including symlinks. Repeated installation also installs any
-missing tmux plugins, even when TPM already exists.
+existing `.zshrc`, including symlinks.
 
 GnuPG setup renders `~/.config/dotfiles/gpg-agent.conf` and links it from
 `~/.gnupg/gpg-agent.conf`. macOS resolves Touch ID pinentry from Homebrew's
@@ -106,8 +104,8 @@ make update
 The main update first pulls the executing dotfiles checkout, then reconciles
 the current platform Brewfiles and upgrades installed packages. New formulae
 and casks are installed in the same run; undeclared packages are not removed.
-It also refreshes GnuPG configuration, tracked personal repositories,
-`nvim-workbench`, missing and installed tmux plugins, and Go tools. The workbench
+It also links the Rex configuration and refreshes GnuPG configuration,
+tracked personal repositories, `nvim-workbench`, and Go tools. The workbench
 follows its configured upstream branch and updates the dependencies it owns.
 
 Required package, installer, plugin, and Git failures return a failing exit
@@ -122,6 +120,31 @@ To update only the Neovim workbench:
 ```bash
 make update-workbenches
 ```
+
+## Rex
+
+Run `make update` on an existing Mac, or `make install` on a new one, to
+install Rex and link its Lua configuration. Reload Hammerspoon so ⌥1 opens
+or focuses Rex. In Rex, ⌘⌥A runs `codex resume` in a new tab with the active
+pane's working directory. Ctrl+W uses the physical W key in either layout.
+
+On each Mac, import the two `IlyasYOY Monochrome` files from
+[`config/rex/themes`](config/rex/themes) in **Rex → Settings → Themes → Import
+Theme**. Select the matching light and dark themes, set **Interface →
+Appearance → Color scheme** to **Auto**, and choose **GoMono Nerd Font,
+18 pt** under **Terminal → Typography**.
+
+For a Mac migrating from WezTerm and tmux, finish the old tmux sessions first.
+Then uninstall the old Homebrew packages if present:
+
+```bash
+brew uninstall --cask wezterm
+brew uninstall tmux
+```
+
+Remove the old `~/.config/wezterm` and `~/.tmux.conf` symlinks if they point to
+`config/wezterm` and `config/.tmux.conf` in this checkout. Keep `~/.tmux` for
+saved sessions and other local data.
 
 ## Codex launch modes
 

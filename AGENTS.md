@@ -25,7 +25,7 @@ This repository owns:
 
 - macOS package/bootstrap flows;
 - shell helpers, exports, and aliases;
-- tmux, WezTerm, Hammerspoon, Amethyst, Vim, Git, and GnuPG configuration;
+- Rex, Hammerspoon, Amethyst, Vim, Git, and GnuPG configuration;
 - language version manager bootstrap;
 - top-level cloning and orchestration of independent workbenches.
 

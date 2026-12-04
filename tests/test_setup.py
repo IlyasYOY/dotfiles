@@ -40,7 +40,7 @@ class SetupTest(unittest.TestCase):
         }
         # Never let an unexpected dependency reach the host or the network.
         for command in ("git", "curl", "brew", "sudo", "defaults", "gpgconf",
-                        "go", "fnm", "wt", "tmux", "killall"):
+                        "go", "fnm", "wt", "killall"):
             self.stub(command, 'printf "unexpected command: %s\\n" "$0 $*" >&2; exit 97')
 
     def stub(self, name, body):
@@ -296,55 +296,6 @@ BREW
         self.assertIn(str(executable), content)
         self.assertNotIn("pinentry prefix", content)
 
-    def prepare_tpm(self):
-        directory = self.home / ".tmux/plugins/tpm"
-        (directory / ".git").mkdir(parents=True)
-        (directory / "bin").mkdir()
-        for name, body in (
-            ("install_plugins", 'mkdir -p "$HOME/.tmux/plugins/declared-plugin"'),
-            ("update_plugins", 'touch "$HOME/.tmux/plugins/declared-plugin/updated"'),
-        ):
-            path = directory / "bin" / name
-            path.write_text("#!/bin/bash\n" + body + "\n")
-            path.chmod(0o755)
-        return directory
-
-    def test_existing_tpm_repairs_plugins_on_install_and_update(self):
-        self.prepare_tpm()
-        plugin = self.home / ".tmux/plugins/declared-plugin"
-        for function in ("setup_tmux_plugins", "update_tmux_plugins"):
-            with self.subTest(function=function):
-                result = self.shell(function, "update.sh")
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertTrue(plugin.exists())
-                if function == "update_tmux_plugins":
-                    self.assertTrue((plugin / "updated").exists())
-                shutil.rmtree(plugin)
-
-    def test_missing_tpm_is_cloned_and_plugins_installed(self):
-        template = self.prepare_tpm()
-        shutil.move(str(template), self.root / "tpm-template")
-        self.stub("git", 'cp -R "$TEST_ROOT/tpm-template" "$3"')
-        result = self.shell("setup_tmux_plugins")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.home / ".tmux/plugins/declared-plugin").is_dir())
-
-    def test_tpm_clone_and_missing_executable_fail(self):
-        self.stub("git", "exit 8")
-        result = self.shell("setup_tmux_plugins")
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        (self.home / ".tmux/plugins/tpm/.git").mkdir(parents=True)
-        result = self.shell("setup_tmux_plugins")
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-
-    def test_tmux_failures_are_nonzero(self):
-        directory = self.prepare_tpm()
-        for name in ("update_plugins", "install_plugins"):
-            with self.subTest(name=name):
-                (directory / "bin" / name).write_text("#!/bin/bash\nexit 8\n")
-                result = self.shell("update_tmux_plugins", "update.sh")
-                self.assertNotEqual(result.returncode, 0, result.stdout)
-
     def prepare_flow(self):
         """A complete workstation fixture: no real installers or package managers."""
         checkout = self.root / "dotfiles"
@@ -437,7 +388,6 @@ INSTALL
         self.stub("fzf", "exit 0")
         self.stub("node", "exit 0")
         self.stub("npm", "exit 0")
-        self.prepare_tpm()
         workbench = self.root / "nvim"
         workbench.mkdir()
         (workbench / "Makefile").write_text("install update:\n\t@touch completed-$@\n")
@@ -473,6 +423,9 @@ INSTALL
         for _ in range(2):
             result = self.make(checkout, "install")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            rex_config = self.home / ".config/rex/init.lua"
+            self.assertEqual(rex_config.readlink(), checkout / "config/rex/init.lua")
+            self.assertTrue(rex_config.is_file())
         self.assertFalse((self.home / "Projects/kb-store").exists())
         rc = (self.home / ".zshrc").read_text()
         self.assertEqual(rc.count("/sh/helpers.sh"), 1)
@@ -481,7 +434,8 @@ INSTALL
         self.assertTrue((self.home / "built-t-invest").exists())
         self.assertTrue((self.root / "nvim/completed-install").exists())
         self.assertFalse((self.home / "Projects/IlyasYOY/agent-workbench").exists())
-        self.assertTrue((self.home / ".tmux/plugins/declared-plugin").exists())
+        self.assertFalse((self.home / ".tmux.conf").is_symlink())
+        self.assertFalse((self.home / ".config/wezterm").is_symlink())
         self.assertNotIn("unexpected command", result.stderr)
         startup = subprocess.run(
             ["zsh", "-d", "-i", "-c",
@@ -507,19 +461,47 @@ INSTALL
             self.assertEqual(link.readlink(), kb)
             self.assertFalse((kb / ".git").exists())
 
-    def test_make_update_installs_new_manifest_dependency_and_repairs_plugins(self):
+    def test_make_update_installs_new_manifest_dependency_and_links_rex(self):
         checkout = self.prepare_flow()
+        config_home = self.home / "custom config"
+        self.env["XDG_CONFIG_HOME"] = str(config_home)
         required = self.home / "Projects/IlyasYOY/0_projects/t-invest-mcp"
         (required / ".git").mkdir(parents=True)
         (required / "Makefile").write_text("install:\n\t@touch built\n")
         (self.home / ".password-store/.git").mkdir(parents=True)
         result = self.make(checkout, "update")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('brew "new-dependency"', (self.root / "installed-packages").read_text())
+        packages = (self.root / "installed-packages").read_text()
+        self.assertIn('brew "new-dependency"', packages)
+        self.assertIn('cask "rex-app"', packages)
+        self.assertNotIn('brew "tmux"', packages)
+        self.assertNotIn('cask "wezterm"', packages)
+        self.assertEqual(
+            (config_home / "rex/init.lua").readlink(), checkout / "config/rex/init.lua"
+        )
         self.assertTrue((required / "built").exists())
-        self.assertTrue((self.home / ".tmux/plugins/declared-plugin/updated").exists())
         self.assertTrue((self.root / "nvim/completed-update").exists())
         self.assertFalse((self.home / "Projects/IlyasYOY/agent-workbench").exists())
+
+    def test_rex_config_preserves_existing_file_and_symlink(self):
+        config = self.home / ".config/rex/init.lua"
+        config.parent.mkdir(parents=True)
+        config.write_text("-- user settings\n")
+
+        setup = f'source "{ROOT}/sh/setup/mac.sh"; setup_rex_config'
+        result = self.shell(setup)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("exists but is not a symlink", result.stdout)
+        self.assertEqual(config.read_text(), "-- user settings\n")
+
+        config.unlink()
+        target = self.home / "user-rex.lua"
+        config.symlink_to(target)
+        result = self.shell(setup)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("is a symlink to another target", result.stdout)
+        self.assertEqual(config.readlink(), target)
+        self.assertFalse(target.exists())
 
     def test_make_install_stops_after_required_failures(self):
         checkout = self.prepare_flow()
