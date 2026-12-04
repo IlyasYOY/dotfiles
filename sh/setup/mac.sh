@@ -42,6 +42,86 @@ setup_rex_config() {
     symlink "$DOTFILES_DIR/config/rex/init.lua" "$config_dir/init.lua"
 }
 
+rex_imported_theme_files() {
+    defaults export com.superlogical.rex - | python3 -c '
+import json
+import plistlib
+import sys
+
+try:
+    preferences = plistlib.loads(sys.stdin.buffer.read())
+    themes = json.loads(preferences.get("Workspace.customThemes", b"[]"))
+    for theme in themes:
+        source = theme.get("source") or {}
+        filename = (source.get("ghosttyFile") or {}).get("fileName")
+        if filename:
+            print(filename)
+except (AttributeError, TypeError, ValueError, plistlib.InvalidFileException):
+    sys.exit("Unrecognized Rex theme preferences.")
+'
+}
+
+rex_local_client_id() {
+    "$@" client ls --json | python3 -c '
+import json
+import sys
+
+clients = [
+    client["client_id"]
+    for client in json.load(sys.stdin)["clients"]
+    if client["connection_state"] == "connected"
+    and (client.get("info") or {}).get("kind") == "app"
+    and client["info"].get("platform") == "macos"
+    and client["principal"]["transport"] == "unix"
+]
+if len(clients) != 1:
+    sys.exit("Expected one connected local Rex app.")
+print(clients[0])
+'
+}
+
+setup_rex_themes() {
+    local imported theme rex_cli client result failed=0
+    local -a missing=() rex_command
+    if ! imported=$(rex_imported_theme_files 2>&1); then
+        warning "Could not read imported Rex themes: $imported"
+        return 1
+    fi
+
+    for theme in "$DOTFILES_DIR/config/rex/themes/IlyasYOY Monochrome "{Light,Dark}.ghostty; do
+        if ! grep -Fxq -- "${theme##*/}" <<< "$imported"; then
+            missing+=("$theme")
+        fi
+    done
+    if [ "${#missing[@]}" -eq 0 ]; then
+        return 0
+    fi
+
+    rex_cli=$(command -v rex) ||
+        rex_cli="/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
+    if [ ! -x "$rex_cli" ]; then
+        warning "Could not find the Rex CLI for theme import."
+        return 1
+    fi
+
+    rex_command=("$rex_cli" --autostart=false
+        --server "unix://$HOME_DIR/Library/Application Support/rex/server.sock")
+    if ! client=$(rex_local_client_id "${rex_command[@]}" 2>&1); then
+        warning "Could not connect to the local Rex app for theme import: $client"
+        return 1
+    fi
+
+    for theme in "${missing[@]}"; do
+        if result=$("${rex_command[@]}" -C "$client" "do" client.theme.import "path=$theme" 2>&1); then
+            success "Imported Rex theme ${theme##*/}"
+        else
+            warning "Could not import Rex theme ${theme##*/}: $result"
+            failed=1
+        fi
+    done
+    return "$failed"
+}
+
 write_mac_default() {
     local domain="$1"
     local key="$2"

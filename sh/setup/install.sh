@@ -223,6 +223,10 @@ main() {
     setup_oh_my_zsh
     setup_platform_dependencies
     setup_links_to_config_files
+    if ! setup_rex_themes; then
+        warning "For automatic theme import, open Rex and enable Remote Control in Settings > General, then rerun make install."
+        warning "To import the theme files manually, use Settings > Themes > Import Theme in Rex."
+    fi
     setup_mac_configuration
     setup_shell_rc
     setup_worktrunk

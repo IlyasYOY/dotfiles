@@ -128,11 +128,13 @@ install Rex and link its Lua configuration. Reload Hammerspoon so ⌥1 opens
 or focuses Rex. In Rex, ⌘⌥A runs `codex resume` in a new tab with the active
 pane's working directory. Ctrl+W uses the physical W key in either layout.
 
-On each Mac, import the two `IlyasYOY Monochrome` files from
-[`config/rex/themes`](config/rex/themes) in **Rex → Settings → Themes → Import
-Theme**. Select the matching light and dark themes, set **Interface →
-Appearance → Color scheme** to **Auto**, and choose **GoMono Nerd Font,
-18 pt** under **Terminal → Typography**.
+`make install` imports any missing `IlyasYOY Monochrome` themes when the local
+Rex app is open and **Settings → General → Remote Control** is enabled. If
+import fails, setup prints the reason and continues. Open Rex and enable
+Remote Control before rerunning `make install`, or import the files from
+[`config/rex/themes`](config/rex/themes) via **Settings → Themes → Import
+Theme**. Set **Interface → Appearance → Color scheme** to **Auto** and choose
+**GoMono Nerd Font, 18 pt** under **Terminal → Typography**.
 
 For a Mac migrating from WezTerm and tmux, finish the old tmux sessions first.
 Then uninstall the old Homebrew packages if present:

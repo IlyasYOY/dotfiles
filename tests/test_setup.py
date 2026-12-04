@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -388,11 +389,60 @@ INSTALL
         self.stub("fzf", "exit 0")
         self.stub("node", "exit 0")
         self.stub("npm", "exit 0")
+        self.prepare_rex()
         workbench = self.root / "nvim"
         workbench.mkdir()
         (workbench / "Makefile").write_text("install update:\n\t@touch completed-$@\n")
         self.env["ILYASYOY_NVIM_WORKBENCH_DIR"] = str(workbench)
         return checkout
+
+    def prepare_rex(self):
+        self.env["REX_FIXTURE"] = "closed"
+        (self.root / "rex-preferences").write_bytes(plistlib.dumps({}))
+        self.stub("defaults", '''
+            test "$#" -eq 3
+            test "$1" = export && test "$2" = com.superlogical.rex && test "$3" = -
+            cat "$TEST_ROOT/rex-preferences"
+        ''')
+        self.stub("rex", '''
+            test "$1" = --autostart=false && test "$2" = --server
+            test "$3" = "unix://$HOME/Library/Application Support/rex/server.sock"
+            shift 3
+            if [ "$*" = "client ls --json" ]; then
+                printf '%s\\n' '{"clients":['
+                if [ "$REX_FIXTURE" != closed ]; then
+                    printf '%s\\n' '{"client_id":"local","connection_state":"connected","info":{"kind":"app","platform":"macos"},"principal":{"transport":"unix"}},'
+                fi
+                printf '%s\\n' '{"client_id":"remote","connection_state":"connected","info":{"kind":"app","platform":"macos"},"principal":{"transport":"ssh"}}]}'
+                exit 0
+            fi
+            test "$#" -eq 5
+            test "$1" = -C && test "$2" = local && test "$3" = do && test "$4" = client.theme.import
+            theme=${5#path=}
+            test "${theme##*/}" != "$theme" && test -f "$theme"
+            printf '%s\\n' "$theme" >> "$TEST_ROOT/rex-imports"
+            if [ "$REX_FIXTURE" = disabled ]; then
+                printf 'Remote Control is disabled\\n' >&2
+                exit 1
+            fi
+            if [ "$REX_FIXTURE" = partial ] && [[ "$theme" == *Dark.ghostty ]]; then
+                printf 'Dark theme import failed\\n' >&2
+                exit 1
+            fi
+            python3 - "$TEST_ROOT/rex-preferences" "${theme##*/}" <<'PYTHON'
+import json
+from pathlib import Path
+import plistlib
+import sys
+
+path = Path(sys.argv[1])
+preferences = plistlib.loads(path.read_bytes())
+themes = json.loads(preferences.get("Workspace.customThemes", b"[]"))
+themes.append({"source": {"ghosttyFile": {"fileName": sys.argv[2]}}})
+preferences["Workspace.customThemes"] = json.dumps(themes).encode()
+path.write_bytes(plistlib.dumps(preferences))
+PYTHON
+        ''')
 
     def make(self, checkout, target):
         return subprocess.run(
@@ -461,8 +511,60 @@ INSTALL
             self.assertEqual(link.readlink(), kb)
             self.assertFalse((kb / ".git").exists())
 
+    def test_make_install_imports_rex_themes_once(self):
+        checkout = self.prepare_flow()
+        self.env["REX_FIXTURE"] = "ready"
+        expected = [
+            str(checkout / "config/rex/themes" / f"IlyasYOY Monochrome {mode}.ghostty")
+            for mode in ("Light", "Dark")
+        ]
+        imports = self.root / "rex-imports"
+        result = self.make(checkout, "install")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(imports.read_text().splitlines(), expected)
+
+        self.env["REX_FIXTURE"] = "closed"
+        result = self.make(checkout, "install")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(imports.read_text().splitlines(), expected)
+        self.assertNotIn("For automatic theme import", result.stdout)
+
+    def test_make_install_continues_when_rex_is_closed_or_remote_control_is_disabled(self):
+        checkout = self.prepare_flow()
+        imports = self.root / "rex-imports"
+        for mode, reason in (
+            ("closed", "Expected one connected local Rex app."),
+            ("disabled", "Remote Control is disabled"),
+        ):
+            with self.subTest(mode=mode):
+                self.env["REX_FIXTURE"] = mode
+                result = self.make(checkout, "install")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(reason, result.stdout)
+                self.assertIn("Settings > General", result.stdout)
+                self.assertIn("Settings > Themes > Import Theme", result.stdout)
+                self.assertEqual(imports.exists(), mode == "disabled")
+
+    def test_make_install_retries_only_missing_rex_theme_after_partial_failure(self):
+        checkout = self.prepare_flow()
+        self.env["REX_FIXTURE"] = "partial"
+        result = self.make(checkout, "install")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Dark theme import failed", result.stdout)
+
+        self.env["REX_FIXTURE"] = "ready"
+        result = self.make(checkout, "install")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        imports = (self.root / "rex-imports").read_text().splitlines()
+        self.assertEqual(
+            [Path(path).name for path in imports],
+            [f"IlyasYOY Monochrome {mode}.ghostty" for mode in ("Light", "Dark", "Dark")],
+        )
+        self.assertNotIn("For automatic theme import", result.stdout)
+
     def test_make_update_installs_new_manifest_dependency_and_links_rex(self):
         checkout = self.prepare_flow()
+        self.env["REX_FIXTURE"] = "ready"
         config_home = self.home / "custom config"
         self.env["XDG_CONFIG_HOME"] = str(config_home)
         required = self.home / "Projects/IlyasYOY/0_projects/t-invest-mcp"
@@ -479,6 +581,7 @@ INSTALL
         self.assertEqual(
             (config_home / "rex/init.lua").readlink(), checkout / "config/rex/init.lua"
         )
+        self.assertFalse((self.root / "rex-imports").exists())
         self.assertTrue((required / "built").exists())
         self.assertTrue((self.root / "nvim/completed-update").exists())
         self.assertFalse((self.home / "Projects/IlyasYOY/agent-workbench").exists())
