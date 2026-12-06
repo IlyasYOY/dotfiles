@@ -55,16 +55,15 @@ make install
 1. creates the personal and work project directories;
 2. installs platform packages;
 3. links terminal, desktop, Git, GnuPG, and shell configuration;
-4. configures SDKMAN, GVM, fnm, and password-store;
+4. configures mise and password-store;
 5. clones other personal tools used by the workstation;
 6. clones and calls `make install` in `nvim-workbench`.
 
 On macOS, installation discovers Homebrew on PATH or under `/opt/homebrew`
 and `/usr/local`, bootstraps it if necessary, and loads its shell environment
 before installing packages. Installer downloads must complete successfully
-and be nonempty before execution; SDKMAN, GVM, and Oh My Zsh must provide their
-initialization files before installation is considered successful. Incomplete
-existing installations are reported and left intact for manual repair.
+and be nonempty before execution. Oh My Zsh must provide its initialization
+file before installation is considered successful.
 
 Oh My Zsh is installed before managed shell configuration and preserves an
 existing `.zshrc`, including symlinks.
@@ -120,6 +119,28 @@ To update only the Neovim workbench:
 ```bash
 make update-workbenches
 ```
+
+## Runtime versions
+
+Install and update keep the workstation defaults from
+[`config/mise.toml`](config/mise.toml) in the user's mise config. The profile
+provides shims for login shells. Interactive Zsh activates mise and follows
+project versions when you change directories. Python projects continue to use
+`uv`.
+
+Use these commands in a project directory:
+
+```sh
+mise current                     # show the selected versions
+mise install                     # install the versions the project requests
+mise shell node@22               # select Node 22 for this shell session
+mise shell --unset node          # resume selection from configuration
+mise exec -- ./gradlew test      # run with the project environment
+mise exec java@temurin-17 -- ./gradlew --version  # check a wrapper that needs JDK 17
+```
+
+Use the project's Gradle or Maven wrapper where available. Node and Java
+version files are read by mise. Go also retains its own toolchain selection.
 
 ## Rex
 

@@ -41,7 +41,7 @@ class SetupTest(unittest.TestCase):
         }
         # Never let an unexpected dependency reach the host or the network.
         for command in ("git", "curl", "brew", "sudo", "defaults", "gpgconf",
-                        "go", "fnm", "wt", "killall"):
+                        "go", "mise", "wt", "killall"):
             self.stub(command, 'printf "unexpected command: %s\\n" "$0 $*" >&2; exit 97')
 
     def stub(self, name, body):
@@ -127,8 +127,6 @@ class SetupTest(unittest.TestCase):
 
     def test_installers_require_artifacts_and_preserve_incomplete_directories(self):
         for function, directory, artifact in (
-            ("setup_sdkman", ".sdkman", "bin/sdkman-init.sh"),
-            ("setup_go_version_manager", ".gvm", "scripts/gvm"),
             ("setup_oh_my_zsh", ".oh-my-zsh", "oh-my-zsh.sh"),
         ):
             with self.subTest(function=function):
@@ -363,18 +361,6 @@ if [ ! -e "$HOME/.zshrc" ] && [ ! -L "$HOME/.zshrc" ]; then
 fi
 INSTALL
                 ;;
-            *sdkman*)
-                cat > "$4" <<'INSTALL'
-mkdir -p "$HOME/.sdkman/bin"
-printf 'export SDKMAN_STARTED=yes\\n' > "$HOME/.sdkman/bin/sdkman-init.sh"
-INSTALL
-                ;;
-            *gvm*)
-                cat > "$4" <<'INSTALL'
-mkdir -p "$HOME/.gvm/scripts"
-printf 'gvm() { printf "gvm-ready\\\\n"; }\\n' > "$HOME/.gvm/scripts/gvm"
-INSTALL
-                ;;
             *) exit 97;;
             esac
         ''')
@@ -385,7 +371,22 @@ INSTALL
                 printf 'export WORKTRUNK_STARTED=yes\\n' >> "$rc"
             fi
         ''')
-        self.stub("fnm", 'if [ "$1" = env ]; then printf "export FNM_STARTED=yes\\n"; fi')
+        self.stub("mise", '''
+            case "$*" in
+            "-C $HOME install")
+                test -f "$MISE_GLOBAL_CONFIG_FILE"
+                test "${FAIL_OPERATION:-}" != mise-install
+                ;;
+            "activate zsh") printf 'export MISE_STARTED=yes\\n';;
+            "activate zsh --shims") printf 'export MISE_SHIMS_STARTED=yes\\n';;
+            "exec -- "*)
+                shift 2
+                test -f "${XDG_CONFIG_HOME:-$HOME/.config}/mise/conf.d/ilyasyoy.toml"
+                exec "$@"
+                ;;
+            *) exit 97;;
+            esac
+        ''')
         self.stub("fzf", "exit 0")
         self.stub("node", "exit 0")
         self.stub("npm", "exit 0")
@@ -469,7 +470,15 @@ PYTHON
 
     def test_make_install_is_repeatable_and_preserves_shell_startup(self):
         checkout = self.prepare_flow()
-        (self.home / ".zshrc").write_text("export USER_CONFIG=preserved\n")
+        rc_target = self.home / "user.zshrc"
+        rc_target.write_text(
+            "export USER_CONFIG=preserved\n"
+            + "".join(f"## start ilyasyoy {name} config ##\n: old {name}\n"
+                      f"## end ilyasyoy {name} config ##\n"
+                      for name in ("sdkman", "gvm", "fnm"))
+        )
+        (self.home / ".zshrc").symlink_to(rc_target)
+        (self.home / ".zprofile").write_text("export PROFILE_CONFIG=preserved\n")
         for _ in range(2):
             result = self.make(checkout, "install")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -479,7 +488,10 @@ PYTHON
         self.assertFalse((self.home / "Projects/kb-store").exists())
         rc = (self.home / ".zshrc").read_text()
         self.assertEqual(rc.count("/sh/helpers.sh"), 1)
-        self.assertEqual(rc.count("## start ilyasyoy sdkman config"), 1)
+        self.assertTrue((self.home / ".zshrc").is_symlink())
+        self.assertEqual(rc.count("## start ilyasyoy mise config"), 1)
+        self.assertNotIn(": old ", rc)
+        self.assertEqual((self.home / ".zprofile").read_text().count("## start ilyasyoy mise shims"), 1)
         self.assertTrue((self.home / "Projects/IlyasYOY/0_projects/t-invest-mcp/.git").is_dir())
         self.assertTrue((self.home / "built-t-invest").exists())
         self.assertTrue((self.root / "nvim/completed-install").exists())
@@ -488,13 +500,23 @@ PYTHON
         self.assertFalse((self.home / ".config/wezterm").is_symlink())
         self.assertNotIn("unexpected command", result.stderr)
         startup = subprocess.run(
-            ["zsh", "-d", "-i", "-c",
-             'test "$USER_CONFIG:$SDKMAN_STARTED:$WORKTRUNK_STARTED:$FNM_STARTED" = preserved:yes:yes:yes && '
-             'gvm'],
+            ["zsh", "-d", "-l", "-i", "-c",
+             'test "$USER_CONFIG:$PROFILE_CONFIG:$MISE_STARTED:$MISE_SHIMS_STARTED:$WORKTRUNK_STARTED" '
+             '= preserved:preserved:yes:yes:yes'],
             cwd=self.home, env=self.env, capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(startup.returncode, 0, startup.stdout + startup.stderr)
-        self.assertIn("gvm-ready", startup.stdout)
+
+    def test_failed_mise_install_preserves_legacy_profile(self):
+        checkout = self.prepare_flow()
+        legacy = "## start ilyasyoy sdkman config ##\n: old\n## end ilyasyoy sdkman config ##\n"
+        (self.home / ".zshrc").write_text(legacy)
+        self.env["FAIL_OPERATION"] = "mise-install"
+        result = self.make(checkout, "install")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(legacy, (self.home / ".zshrc").read_text())
+        self.assertFalse((self.home / ".config/mise/conf.d/ilyasyoy.toml").exists())
+        self.assertFalse((self.home / "built-go").exists())
 
     def test_make_install_preserves_existing_notes_and_links(self):
         checkout = self.prepare_flow()

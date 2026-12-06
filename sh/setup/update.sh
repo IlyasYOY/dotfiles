@@ -6,6 +6,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 source "$DOTFILES_DIR/sh/setup/mac.sh"
 # shellcheck disable=SC1091
 source "$DOTFILES_DIR/sh/setup/gnupg.sh"
+# shellcheck disable=SC1091
+source "$DOTFILES_DIR/sh/setup/mise.sh"
 
 update_local_repos() {
     local -a repo_paths=(
@@ -48,19 +50,14 @@ update_repo() {
 update_go_tools() {
     info "🎯 Updating Go tools..."
 
-    if ! command -v go >/dev/null 2>&1; then
-        warning "Go is not installed; skipping Go tools update"
-        return 0
-    fi
-
-    if go install github.com/IlyasYOY/monotask/cmd/monotask@latest; then
+    if mise exec -- go install github.com/IlyasYOY/monotask/cmd/monotask@latest; then
         success "monotask updated"
     else
         error "Failed to update monotask"
         return 1
     fi
 
-    if make -C "$PERSONAL_PROJECTS_DIR/t-invest-mcp" install; then
+    if mise exec -- make -C "$PERSONAL_PROJECTS_DIR/t-invest-mcp" install; then
         success "t-invest-mcp updated"
     else
         error "Failed to update t-invest-mcp"
@@ -94,6 +91,7 @@ main() {
 
     setup_gnupg
     setup_worktrunk
+    setup_mise
     update_local_repos
     "$DOTFILES_DIR/sh/setup/workbenches.sh" update
     update_go_tools

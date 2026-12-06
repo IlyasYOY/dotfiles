@@ -6,6 +6,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 source "$DOTFILES_DIR/sh/setup/mac.sh"
 # shellcheck disable=SC1091
 source "$DOTFILES_DIR/sh/setup/gnupg.sh"
+# shellcheck disable=SC1091
+source "$DOTFILES_DIR/sh/setup/mise.sh"
 
 setup_basic_directories() {
     info "📁 Creating basic directories..."
@@ -89,89 +91,17 @@ setup_shell_rc() {
     done
 }
 
-setup_sdkman() {
-    info "☕ Installing SDKMAN..."
-
-    if [ ! -e "$HOME/.sdkman" ] && [ ! -L "$HOME/.sdkman" ]; then
-        run_downloaded_installer https://get.sdkman.io bash || return 1
-    fi
-    require_installation_file "$HOME/.sdkman/bin/sdkman-init.sh" || return 1
-    success "SDKMAN installed"
-
-    local sdkman_config
-    sdkman_config=$'export SDKMAN_DIR="$HOME/.sdkman"\n[[ -s "$SDKMAN_DIR/bin/sdkman-init.sh" ]] && source "$SDKMAN_DIR/bin/sdkman-init.sh"'
-
-    add_block "$(shell_rc_file)" \
-        "ilyasyoy sdkman config" \
-        "$sdkman_config"
-}
-
-setup_node_version_manager() {
-    info "⬢ Installing fnm (Fast Node Manager)..."
-
-    # fnm configuration
-    local rc_file shell
-    rc_file=$(shell_rc_file)
-    shell=$(shell_name)
-    local fnm_config="eval \"\$(fnm env --use-on-cd --shell $shell)\""
-
-    add_block "$rc_file" \
-        "ilyasyoy fnm config" \
-        "$fnm_config"
-
-    if ! command -v fnm >/dev/null 2>&1; then
-        warning "fnm is not available in the current shell yet; install Node.js after opening a new shell"
-        return 0
-    fi
-
-    eval "$(fnm env --shell bash)"
-
-    if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
-        fnm install --lts --use
-        local node_version
-        node_version=$(fnm current)
-        if [ -n "$node_version" ]; then
-            fnm default "$node_version"
-        fi
-        success "Node.js and npm installed with fnm"
-    else
-        debug "Node.js and npm already installed"
-    fi
-}
-
-setup_go_version_manager() {
-    info "🐹 Installing GVM..."
-    if [ ! -e "$HOME/.gvm" ] && [ ! -L "$HOME/.gvm" ]; then
-        run_downloaded_installer \
-            https://raw.githubusercontent.com/moovweb/gvm/master/binscripts/gvm-installer bash || return 1
-    fi
-    require_installation_file "$HOME/.gvm/scripts/gvm" || return 1
-    success "GVM installed"
-
-    # GVM configuration
-    local gvm_config=$'_gvm_lazy_load() {\n    unset -f gvm\n    [[ -s "$HOME/.gvm/scripts/gvm" ]] && source "$HOME/.gvm/scripts/gvm"\n    "$@"\n}\ngvm() { _gvm_lazy_load gvm "$@"; }'
-
-    add_block "$(shell_rc_file)" \
-        "ilyasyoy gvm config" \
-        "$gvm_config"
-}
-
 setup_go_binaries() {
     info "🎯 Installing Go binaries..."
 
-    if ! command -v go >/dev/null 2>&1; then
-        warning "Go is not installed yet; skipping Go binary installation"
-        return 0
-    fi
-
-    if go install github.com/IlyasYOY/monotask/cmd/monotask@latest; then
+    if mise exec -- go install github.com/IlyasYOY/monotask/cmd/monotask@latest; then
         success "monotask installed"
     else
         error "Failed to install monotask"
         return 1
     fi
 
-    if make -C "$PERSONAL_PROJECTS_DIR/t-invest-mcp" install; then
+    if mise exec -- make -C "$PERSONAL_PROJECTS_DIR/t-invest-mcp" install; then
         success "t-invest-mcp installed"
     else
         error "Failed to install t-invest-mcp"
@@ -231,11 +161,9 @@ main() {
     setup_shell_rc
     setup_worktrunk
     setup_git_config
-    setup_sdkman
-    setup_go_version_manager
+    setup_mise
     setup_my_project
     setup_go_binaries
-    setup_node_version_manager
     setup_pass
 
     "$DOTFILES_DIR/sh/setup/workbenches.sh" install
