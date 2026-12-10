@@ -76,9 +76,9 @@ is saved under `~/.gnupg/dotfiles-backup.*` when migrated. Unknown GnuPG files
 and symlinks are left unchanged with a warning. Only generated files bearing
 the dotfiles ownership marker are refreshed by subsequent installs or updates.
 
-The install also configures Worktrunk's shell integration. The update flow
-refreshes that integration after package upgrades so its shell wrapper stays
-compatible with the installed Worktrunk version.
+Install and update prepare Worktrunk's Zsh wrapper after package changes. Zsh
+reuses the generated wrapper while it matches the installed binary and calls
+Worktrunk directly to generate the wrapper when the cache is stale or missing.
 
 The workbench installation can be run independently:
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import plistlib
 import shutil
@@ -331,7 +332,9 @@ BREW
                 esac
                 mkdir -p "$3/.git"
                 case "$2" in
-                *t-invest*) printf 'install:\\n\\t@touch "$(HOME)/built-t-invest"\\n' > "$3/Makefile";;
+                *t-invest*)
+                    printf 'install:\\n\\tgo install ./cmd/t-invest-mcp\\n\\t@touch "$(HOME)/built-t-invest"\\n' > "$3/Makefile"
+                    ;;
                 esac
                 ;;
             -C)
@@ -364,12 +367,16 @@ INSTALL
             *) exit 97;;
             esac
         ''')
-        self.stub("go", 'touch "$HOME/built-go"')
+        (self.bin / "mise-go").mkdir()
+        self.stub("mise-go/go", 'test "$1" = install; touch "$HOME/built-go"')
+        self.stub("go", '''
+            printf 'Homebrew Go received mise GOROOT: %s\\n' "${GOROOT-}" >&2
+            exit 1
+        ''')
         self.stub("wt", '''
-            rc="$HOME/.${4}rc"
-            if ! grep -q WORKTRUNK_STARTED "$rc"; then
-                printf 'export WORKTRUNK_STARTED=yes\\n' >> "$rc"
-            fi
+            test "$*" = 'config shell init zsh'
+            printf 'init\\n' >> "$TEST_ROOT/worktrunk-inits"
+            printf 'export WORKTRUNK_STARTED=yes\\n'
         ''')
         self.stub("mise", '''
             case "$*" in
@@ -382,6 +389,15 @@ INSTALL
             "exec -- "*)
                 shift 2
                 test -f "${XDG_CONFIG_HOME:-$HOME/.config}/mise/conf.d/ilyasyoy.toml"
+                mise_bin="$TEST_ROOT/bin/mise-go"
+                export GOROOT="$mise_bin"
+                if [ "$1" = go ]; then
+                    shift
+                    exec "$mise_bin/go" "$@"
+                fi
+                if [ "${MISE_ACTIVATE_AGGRESSIVE:-}" = true ]; then
+                    export PATH="$mise_bin:$PATH"
+                fi
                 exec "$@"
                 ;;
             *) exit 97;;
@@ -506,6 +522,161 @@ PYTHON
             cwd=self.home, env=self.env, capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(startup.returncode, 0, startup.stdout + startup.stderr)
+        self.assertEqual((self.root / "worktrunk-inits").read_text(), "init\ninit\n")
+
+    def test_worktrunk_cache_preserves_stock_initializer_position_and_falls_back(self):
+        def stub_worktrunk(name):
+            return self.stub(name, '''
+                test "$*" = 'config shell init zsh'
+                printf '%s\\n' 'FIXTURE_VERSION' >> "$TEST_ROOT/worktrunk-inits"
+                cat <<'ZSH'
+wt() { cd -- "$1"; }
+compdef _fixture_wt wt
+ZSH
+            '''.replace("FIXTURE_VERSION", name))
+
+        first = stub_worktrunk("wt-first")
+        second = stub_worktrunk("wt-second")
+        command = self.bin / "wt"
+        command.unlink()
+        command.symlink_to(first)
+        profiles = self.home / "custom profiles"
+        profiles.mkdir()
+        self.env["ZDOTDIR"] = str(profiles)
+        profile = self.home / "user.zshrc"
+        profile.write_text(
+            'compdef() { export WT_COMPLETION="$1:$2"; }\n'
+            'if command -v wt >/dev/null 2>&1; then eval "$(command wt config shell init zsh)"; fi\n'
+            'export WT_READY=${+functions[wt]}\n'
+        )
+        profile.chmod(0o640)
+        (profiles / ".zshrc").symlink_to(profile)
+        self.env["XDG_CACHE_HOME"] = str(self.home / "custom cache")
+        cache = Path(self.env["XDG_CACHE_HOME"]) / "dotfiles/worktrunk.zsh"
+        inits = self.root / "worktrunk-inits"
+
+        def startup(**overrides):
+            result = subprocess.run(
+                ["zsh", "-d", "-i", "-c",
+                 'test "$WT_READY:$WT_COMPLETION" = 1:_fixture_wt:wt && '
+                 'wt "$TEST_ROOT" && test "$PWD" = "$TEST_ROOT"'],
+                cwd=self.home, env=self.env | overrides, capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        result = self.shell("setup_worktrunk")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((profiles / ".zshrc").readlink(), profile)
+        self.assertEqual(profile.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(cache.stat().st_mode & 0o777, 0o600)
+        startup()
+        self.assertEqual(inits.read_text().splitlines(), ["wt-first"])
+
+        startup(WORKTRUNK_BIN=str(first))
+        future = cache.stat().st_mtime_ns + 1_000_000_000
+        os.utime(first, ns=(future, future))
+        startup()
+        # Replacing the real executable can preserve an older packaged mtime.
+        replacement = stub_worktrunk("wt-replacement")
+        past = cache.stat().st_mtime_ns - 1_000_000_000
+        os.utime(replacement, ns=(past, past))
+        replacement.replace(first)
+        startup()
+        command.unlink()
+        command.symlink_to(second)
+        startup()
+        cache.unlink()
+        startup()
+        self.assertEqual(inits.read_text().splitlines(),
+                         ["wt-first"] * 3 + ["wt-replacement"] + ["wt-second"] * 2)
+
+    def test_worktrunk_preserves_custom_integration_on_setup_failure(self):
+        profile = self.home / ".zshrc"
+        custom = 'source <(command wt config shell init zsh) # custom setup\n'
+        profile.write_text(custom)
+        self.stub("wt", 'printf ":\\n"')
+        result = self.shell("setup_worktrunk")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(profile.read_text(), custom)
+        cache = self.home / ".cache/dotfiles/worktrunk.zsh"
+        original = cache.read_bytes()
+
+        self.stub("wt", 'printf "if true; then\\n"')
+        result = self.shell("setup_worktrunk")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(cache.read_bytes(), original)
+        self.assertEqual(profile.read_text(), custom)
+
+        self.stub("wt", 'printf ":\\n"; printf "# replaced\\n" >> "$0"')
+        result = self.shell("setup_worktrunk")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Worktrunk executable changed", result.stderr)
+        self.assertEqual(cache.read_bytes(), original)
+
+        cache.unlink()
+        os.mkfifo(cache)
+        result = self.shell("setup_worktrunk")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Expected a managed file", result.stderr)
+
+    def test_worktrunk_uses_absolute_default_for_relative_xdg_cache(self):
+        self.env["XDG_CACHE_HOME"] = "relative-cache"
+        self.stub("wt", '''
+            test "$*" = 'config shell init zsh'
+            printf 'init\\n' >> "$TEST_ROOT/worktrunk-inits"
+            printf 'wt() { :; }\\n'
+        ''')
+        result = self.shell("setup_worktrunk")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.home / ".cache/dotfiles/worktrunk.zsh").is_file())
+        self.assertFalse((self.home / "relative-cache").exists())
+        result = subprocess.run(
+            ["/bin/zsh", "-d", "-i", "-c", '(( $+functions[wt] ))'],
+            cwd=self.root, env=self.env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.root / "worktrunk-inits").read_text(), "init\n")
+
+    def test_mise_login_shims_fast_path_preserves_path_order_and_custom_layouts(self):
+        self.stub("mise", 'test "$*" = "activate zsh --shims"; printf "MISE_FALLBACK=ran\\n"')
+        result = self.shell(f'source "{ROOT}/sh/setup/mise.sh"; setup_mise_profiles')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        shims = self.home / ".local/share/mise/shims"
+        shims.mkdir(parents=True)
+        managed = self.home / ".config/mise/conf.d/ilyasyoy.toml"
+        managed.parent.mkdir(parents=True)
+        managed.write_text('[tools]\nnode = "lts"\n')
+        inherited = self.env["PATH"]
+
+        def startup(path, overrides, expected_path, fallback):
+            result = subprocess.run(
+                ["/bin/zsh", "-d", "-l", "-c", 'printf "%s\\n%s\\n" "$PATH" "$MISE_FALLBACK"'],
+                cwd=self.home, env=self.env | overrides | {"PATH": path},
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), [expected_path, fallback])
+
+        for path, overrides, expected_path, fallback in (
+            (inherited, {}, f"{shims}:{inherited}", ""),
+            (f"{inherited}:{shims}", {}, f"{shims}:{inherited}:{shims}", ""),
+            (f"{shims}:{inherited}", {}, f"{shims}:{inherited}", ""),
+            (f"{self.bin}-other:/usr/bin:/bin", {}, f"{self.bin}-other:/usr/bin:/bin", "ran"),
+            (inherited, {"MISE_DATA_DIR": "/other"}, inherited, "ran"),
+            (inherited, {"MISE_SHIMS_DIR": "/other"}, inherited, "ran"),
+            (inherited, {"MISE_SHIMS_DIR": ""}, inherited, "ran"),
+            (inherited, {"XDG_DATA_HOME": "/other"}, inherited, "ran"),
+            (inherited, {"MISE_GLOBAL_CONFIG_FILE": "/other"}, inherited, "ran"),
+        ):
+            with self.subTest(path=path, overrides=overrides):
+                startup(path, overrides, expected_path, fallback)
+
+        custom = managed.parent.parent / "config.toml"
+        custom.write_text('[settings]\nshims_dir = "/custom-shims"\n')
+        startup(inherited, {}, inherited, "ran")
+        custom.unlink()
+        managed.write_text('[settings]\n"shims_\\u0064ir" = "/custom-shims"\n')
+        startup(inherited, {}, inherited, "ran")
 
     def test_failed_mise_install_preserves_legacy_profile(self):
         checkout = self.prepare_flow()
@@ -591,7 +762,9 @@ PYTHON
         self.env["XDG_CONFIG_HOME"] = str(config_home)
         required = self.home / "Projects/IlyasYOY/0_projects/t-invest-mcp"
         (required / ".git").mkdir(parents=True)
-        (required / "Makefile").write_text("install:\n\t@touch built\n")
+        (required / "Makefile").write_text(
+            "install:\n\tgo install ./cmd/t-invest-mcp\n\t@touch built\n"
+        )
         (self.home / ".password-store/.git").mkdir(parents=True)
         result = self.make(checkout, "update")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -151,17 +151,22 @@ symlink() {
 
 setup_worktrunk() {
     local config_dir="$HOME/.config/worktrunk"
+    local cache_home=${XDG_CACHE_HOME:-}
+    local executable
 
     info "🌳 Configuring Worktrunk..."
     mkdir -pv "$config_dir"
     symlink "$DOTFILES_DIR/config/worktrunk/config.toml" "$config_dir/config.toml"
 
-    if ! command -v wt >/dev/null 2>&1; then
+    if ! executable=$(type -P wt); then
         warning "Worktrunk is not installed; skipping shell integration"
         return 0
     fi
 
-    if wt config shell install "$(shell_name)" --yes; then
+    [[ $cache_home == /* ]] || cache_home="$HOME/.cache"
+    if python3 "$DOTFILES_DIR/sh/setup/worktrunk.py" \
+        "$executable" "${ZDOTDIR:-$HOME}/.zshrc" \
+        "$cache_home/dotfiles/worktrunk.zsh"; then
         success "Worktrunk shell integration configured"
     else
         error "Failed to configure Worktrunk shell integration"

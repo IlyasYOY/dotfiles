@@ -50,34 +50,60 @@ def remove_block(lines, name):
     return index
 
 
-def render(original, name, flags, legacy=()):
+def render(original, name, activation, legacy=()):
     lines = original.splitlines()
     for block in legacy:
         remove_block(lines, block)
     index = remove_block(lines, name)
     if index is None:
         index = len(lines)
-    executable = shlex.quote(sys.argv[3])
     lines[index:index] = [
         f"## start ilyasyoy {name} ##",
-        f'if [[ -x {executable} ]]; then eval "$({executable} activate zsh{flags})"; fi',
+        *activation.splitlines(),
         f"## end ilyasyoy {name} ##",
     ]
     return "\n".join(lines) + "\n"
 
 
+executable = shlex.quote(sys.argv[3])
+executable_dir = shlex.quote(f":{Path(sys.argv[3]).parent}:")
+interactive = f'if [[ -x {executable} ]]; then eval "$({executable} activate zsh)"; fi'
+shims = f'''if [[ -x {executable} ]]; then
+    if [[ ! -v MISE_DATA_DIR && ! -v MISE_SHIMS_DIR && ! -v XDG_DATA_HOME \\
+        && ! -v MISE_CONFIG_DIR && ! -v XDG_CONFIG_HOME \\
+        && ! -v MISE_GLOBAL_CONFIG_FILE && ! -v MISE_GLOBAL_CONFIG_ROOT \\
+        && ! -v MISE_SYSTEM_CONFIG_FILE && ! -v MISE_SYSTEM_CONFIG_DIR && ! -v MISE_SYSTEM_DIR \\
+        && ! -v MISE_DEFAULT_CONFIG_FILENAME && ! -v MISE_OVERRIDE_CONFIG_FILENAMES \\
+        && ! -e /etc/mise && -d "$HOME/.local/share/mise/shims" \\
+        && ":${{PATH-}}:" == *{executable_dir}* ]] && () {{
+        # Let mise resolve shims for any configuration beyond the managed defaults.
+        emulate -L zsh
+        local config content
+        for config in "$HOME"/.config/mise/{{,conf.d/}}*.toml(N); do
+            [[ $config == "$HOME/.config/mise/conf.d/ilyasyoy.toml" && -f $config && -r $config ]] || return 1
+            content=$(<"$config") || return 1
+            [[ $content != *shims_dir* && $content != *\\\\* ]] || return 1
+        done
+    }}; then
+        if [[ "${{PATH%%:*}}" != "$HOME/.local/share/mise/shims" ]]; then
+            export PATH="$HOME/.local/share/mise/shims:$PATH"
+        fi
+    else
+        eval "$({executable} activate zsh --shims)"
+    fi
+fi'''
 profiles = [
-    (Path(sys.argv[1]).resolve(), "mise config", "", ("sdkman config", "fnm config", "gvm config")),
-    (Path(sys.argv[2]).resolve(), "mise shims", " --shims", ()),
+    (Path(sys.argv[1]).resolve(), "mise config", interactive, ("sdkman config", "fnm config", "gvm config")),
+    (Path(sys.argv[2]).resolve(), "mise shims", shims, ()),
 ]
 if profiles[0][0] == profiles[1][0]:
     raise SystemExit("The Zsh interactive and login profiles need distinct files")
 
 with ExitStack() as cleanup:
     replacements = []
-    for path, name, flags, legacy in profiles:
+    for path, name, activation, legacy in profiles:
         original = path.read_text() if path.exists() else ""
-        updated = render(original, name, flags, legacy)
+        updated = render(original, name, activation, legacy)
         if updated == original:
             continue
         with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.mise-", delete=False) as staged:

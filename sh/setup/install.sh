@@ -101,7 +101,8 @@ setup_go_binaries() {
         return 1
     fi
 
-    if mise exec -- make -C "$PERSONAL_PROJECTS_DIR/t-invest-mcp" install; then
+    # The nested Makefile resolves go through PATH after Homebrew has modified it.
+    if MISE_ACTIVATE_AGGRESSIVE=true mise exec -- make -C "$PERSONAL_PROJECTS_DIR/t-invest-mcp" install; then
         success "t-invest-mcp installed"
     else
         error "Failed to install t-invest-mcp"
