@@ -7,7 +7,6 @@ gradle = "9.5.1"
 go = "1.27.4"
 node = "25.8.0"
 pnpm = "11.5.2"
-"npm:@fission-ai/openspec" = "1.10.0"
 "npm:@steipete/summarize" = "0.12.0"
 
 [settings]
