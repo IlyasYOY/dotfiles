@@ -10,6 +10,8 @@ from tempfile import NamedTemporaryFile
 STOCK = b'if command -v wt >/dev/null 2>&1; then eval "$(command wt config shell init zsh)"; fi'
 START = b"## start ilyasyoy worktrunk ##"
 END = b"## end ilyasyoy worktrunk ##"
+LEGACY_START = b"## start ilyasyoy worktrunk config ##"
+LEGACY_END = b"## end ilyasyoy worktrunk config ##"
 CACHE_HEADER = b"# Managed by dotfiles for Worktrunk: "
 
 PROFILE_BLOCK = START + rb'''
@@ -38,10 +40,11 @@ fi
 def render_profile(original):
     lines = original.splitlines(keepends=True)
     content = [line.rstrip(b"\r\n") for line in lines]
-    if START in content or END in content:
-        if content.count(START) != 1 or content.count(END) != 1 or content.index(START) > content.index(END):
+    markers = [line for line in content if line in (START, END, LEGACY_START, LEGACY_END)]
+    if markers:
+        if markers not in ([START, END], [LEGACY_START, LEGACY_END]):
             raise SystemExit("Incomplete or duplicate managed Worktrunk block")
-        start, end = content.index(START), content.index(END)
+        start, end = map(content.index, markers)
         return b"".join(lines[:start]) + PROFILE_BLOCK + b"".join(lines[end + 1:])
 
     if content.count(STOCK) == 1:
@@ -81,9 +84,7 @@ def main(executable, profile, cache):
     profile_link = Path(profile)
     profile = profile_link.resolve()
     cache = Path(cache)
-    if cache.is_symlink() or (cache.exists() and (
-        not cache.is_file() or not cache.read_bytes().startswith(CACHE_HEADER)
-    )):
+    if cache.is_symlink() or (cache.exists() and not cache.is_file()):
         raise SystemExit(f"Expected a managed file at {cache}")
 
     original = profile.read_bytes() if profile.exists() else b""
@@ -92,6 +93,14 @@ def main(executable, profile, cache):
     integration = subprocess.check_output([executable, "config", "shell", "init", "zsh"])
     if not integration.strip():
         raise SystemExit("Worktrunk did not produce a shell integration")
+
+    if cache.exists():
+        existing = cache.read_bytes()
+        # The old Zsh block used only the resolved binary path as its marker.
+        # Require the entire generated wrapper to match before replacing it.
+        legacy = b"# " + os.fsencode(executable) + b"\n" + integration.rstrip(b"\n") + b"\n"
+        if not existing.startswith(CACHE_HEADER) and existing != legacy:
+            raise SystemExit(f"Expected a managed file at {cache}")
 
     cache.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     device, inode, size, mtime, ctime = identity

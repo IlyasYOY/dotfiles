@@ -590,6 +590,33 @@ ZSH
         self.assertEqual(inits.read_text().splitlines(),
                          ["wt-first"] * 3 + ["wt-replacement"] + ["wt-second"] * 2)
 
+    def test_worktrunk_migrates_legacy_cache_and_profile_once(self):
+        executable = self.stub("wt", 'printf "wt() { :; }\\n"')
+        profile = self.home / ".zshrc"
+        profile.write_text(
+            "# before\n## start ilyasyoy worktrunk config ##\n"
+            'eval "$(command wt config shell init zsh)"\n'
+            "## end ilyasyoy worktrunk config ##\n# after\n"
+        )
+        cache = self.home / ".cache/dotfiles/worktrunk.zsh"
+        cache.parent.mkdir(parents=True)
+        header = f"# {executable}\n"
+        cache.write_text(header + "# custom\n")
+        original = profile.read_bytes()
+        result = self.shell("setup_worktrunk")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(cache.read_text(), header + "# custom\n")
+        self.assertEqual(profile.read_bytes(), original)
+
+        cache.write_text(header + "wt() { :; }\n")
+        for _ in range(2):
+            result = self.shell("setup_worktrunk")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(cache.read_text().startswith("# Managed by dotfiles for Worktrunk: "))
+            self.assertTrue(profile.read_text().startswith("# before\n## start ilyasyoy worktrunk ##\n"))
+            self.assertTrue(profile.read_text().endswith("## end ilyasyoy worktrunk ##\n# after\n"))
+            self.assertEqual(profile.read_text().count("config shell init zsh"), 1)
+
     def test_worktrunk_preserves_custom_integration_on_setup_failure(self):
         profile = self.home / ".zshrc"
         custom = 'source <(command wt config shell init zsh) # custom setup\n'
