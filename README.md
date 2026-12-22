@@ -23,7 +23,7 @@ installation instructions are historical and must not be used for this setup.
 ## Platform support
 
 - macOS packages come from `Brewfile.mac` and `Brewfile.mac.cask`. Desktop
-  configuration includes Rex, Hammerspoon, and Amethyst.
+  configuration includes Rex and Hammerspoon.
 
 `make install` and `make update` support macOS only and exit before making
 changes on other operating systems. Managed shell startup uses Zsh (`~/.zshrc`).
@@ -33,7 +33,7 @@ changes on other operating systems. Managed shell startup uses Zsh (`~/.zshrc`).
 - `sh/setup` — install, update, platform bootstrap, and workbench orchestration.
 - `sh/helpers.sh`, `sh/exports.sh`, `sh/aliases.sh` — interactive shell setup.
 - `config/rex`, `config/hammerspoon`, `config/gnupg`, `config/worktrunk`,
-  `config/.amethyst.yml`, `config/.vimrc` — workstation configuration.
+  `config/.vimrc` — workstation configuration.
 - `Brewfile.*` — platform package manifests.
 - `bin` — small personal executable utilities.
 - `tests` — orchestration contract tests.

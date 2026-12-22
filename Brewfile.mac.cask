@@ -1,4 +1,3 @@
-cask "amethyst"
 cask "betterdisplay"
 cask "caffeine"
 cask "font-fontawesome"

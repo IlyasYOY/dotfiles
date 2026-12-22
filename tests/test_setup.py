@@ -513,6 +513,8 @@ PYTHON
         self.assertTrue((self.root / "nvim/completed-install").exists())
         self.assertFalse((self.home / "Projects/IlyasYOY/agent-workbench").exists())
         self.assertFalse((self.home / ".tmux.conf").is_symlink())
+        self.assertFalse((self.home / ".amethyst.yml").is_symlink())
+        self.assertNotIn('cask "amethyst"', (checkout / "Brewfile.mac.cask").read_text())
         self.assertFalse((self.home / ".config/wezterm").is_symlink())
         self.assertNotIn("unexpected command", result.stderr)
         startup = subprocess.run(

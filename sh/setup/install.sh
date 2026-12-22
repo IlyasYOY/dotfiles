@@ -42,9 +42,6 @@ setup_links_to_config_files() {
 
     # Home directory links
     symlink "$DOTFILES_DIR/config/.vimrc" "$HOME_DIR/.vimrc"
-    if is_mac; then
-        symlink "$DOTFILES_DIR/config/.amethyst.yml" "$HOME_DIR/.amethyst.yml"
-    fi
 }
 
 setup_platform_dependencies() {
