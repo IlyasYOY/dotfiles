@@ -26,11 +26,9 @@ function g_launch_or_focus_first(names)
 end
 
 for _, app in ipairs {
-    { shortcut = "1", names = { "Rex" } },
-    { shortcut = "2", names = { "Google Chrome", "Firefox" } },
-    { shortcut = "3", names = { "ChatGPT", "Codex" } },
-    { shortcut = "4", names = { "Telegram" } },
-    { shortcut = "5", names = { "Final Cut Pro" } },
+    { shortcut = "1", names = { "ChatGPT", "Codex" } },
+    { shortcut = "2", names = { "Rex" } },
+    { shortcut = "3", names = { "Telegram" } },
 } do
     hs.hotkey.bind({ "alt" }, app.shortcut, function()
         g_launch_or_focus_first(app.names)

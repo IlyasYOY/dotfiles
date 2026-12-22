@@ -145,7 +145,7 @@ version files are read by mise. Go also retains its own toolchain selection.
 ## Rex
 
 Run `make update` on an existing Mac, or `make install` on a new one, to
-install Rex and link its Lua configuration. Reload Hammerspoon so ⌥1 opens
+install Rex and link its Lua configuration. Reload Hammerspoon so ⌥2 opens
 or focuses Rex. In Rex, ⌘⌥A runs `codex resume` in a new tab with the active
 pane's working directory. Ctrl+W uses the physical W key in either layout.
 
